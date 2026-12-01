@@ -110,6 +110,24 @@ class DynamoSagaRepositoryTest {
         assertThat(steps(op)).containsExactly("STARTED");
     }
 
+    @Test void statusReadsItsOwnProjectionAndMigratesLegacySagas() {
+        var op=start();
+        assertThat(DynamoStore.str(store.get("acquisition_read_model",op),"status"))
+            .isEqualTo("VALIDATING_CHARACTER");
+        reply(op,"rpg.character.validated.v1");
+        assertThat(DynamoStore.str(store.get("acquisition_read_model",op),"status"))
+            .isEqualTo("VALIDATING_EXTERNAL");
+        client.deleteItem(r -> r.tableName(store.table("acquisition_sagas"))
+            .key(java.util.Map.of("id",DynamoStore.s(op))));
+        assertThat(status(op)).isEqualTo(Status.VALIDATING_EXTERNAL);
+
+        var legacy=start();
+        client.deleteItem(r -> r.tableName(store.table("acquisition_read_model"))
+            .key(java.util.Map.of("id",DynamoStore.s(legacy))));
+        assertThat(status(legacy)).isEqualTo(Status.VALIDATING_CHARACTER);
+        assertThat(store.get("acquisition_read_model",legacy)).isNotEmpty();
+    }
+
     @Test @DisplayName("início: mesma chave e mesmos dados é idempotente; dados diferentes é conflito")
     void startIsIdempotent() {
         var op=start();
@@ -122,7 +140,9 @@ class DynamoSagaRepositoryTest {
     @Test @DisplayName("início: sem estoque responde OUT_OF_STOCK e não pede nada ao S2")
     void startWithoutStock() {
         var soldOut=store.createShopItem(CAMPAIGN,"Rara","",PRICE,0).itemId();
-        assertThat(saga.start(UUID.randomUUID().toString(),CAMPAIGN,USER,CHARACTER,soldOut)).isEqualTo(StartResult.OUT_OF_STOCK);
+        var op=UUID.randomUUID().toString();
+        assertThat(saga.start(op,CAMPAIGN,USER,CHARACTER,soldOut)).isEqualTo(StartResult.OUT_OF_STOCK);
+        assertThat(status(op)).isEqualTo(Status.REJECTED);
         assertThat(drainOutbox()).isEmpty();
     }
 

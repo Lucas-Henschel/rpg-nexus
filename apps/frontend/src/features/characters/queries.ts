@@ -4,6 +4,7 @@ import {
   createTemplate,
   deleteTemplate,
   getCampaignTemplate,
+  getCampaignRoster,
   getCharacter,
   listCharacters,
   listHolds,
@@ -22,6 +23,7 @@ export const characterKeys = {
   templates: ["characters", "templates"] as const,
   campaignTemplate: (campaignId: string) =>
     ["characters", "campaign-template", campaignId] as const,
+  roster: (campaignId: string) => ["characters", "roster", campaignId] as const,
 };
 
 export function useCharacters(campaignId: string) {
@@ -29,6 +31,15 @@ export function useCharacters(campaignId: string) {
     queryKey: characterKeys.list(campaignId),
     queryFn: () => listCharacters(campaignId),
     enabled: Boolean(campaignId),
+  });
+}
+
+export function useCampaignRoster(campaignId: string) {
+  return useQuery({
+    queryKey: characterKeys.roster(campaignId),
+    queryFn: () => getCampaignRoster(campaignId),
+    enabled: Boolean(campaignId),
+    refetchInterval: 5_000,
   });
 }
 

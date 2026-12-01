@@ -78,6 +78,13 @@ caracteres. Fora disso: 422 `VALIDATION_ERROR` com `details[].field`. Erros usam
 > atividades e a soma de itens de cada participante. A **linha do tempo completa** (entradas, saídas,
 > compras e cancelamentos) é do S4, em `GET /campaigns/{id}/history`.
 
+### Modelo de leitura (CQRS)
+
+O consumidor grava cada aquisição recebida na tabela `campaign_activity`, separada das tabelas
+`campaigns` e `campaign_members`. As consultas de atividade recente e
+`GET /campaigns/{campaignId}/summary` leem essa projeção. O resumo agrega os registros no momento da
+consulta; criação, entrada e edição de participantes continuam usando o estado transacional.
+
 Fila `campaigns.activity.v1` (ligada a `rpg.events` / `item.acquired.v1` e `shop.item.purchased.v1`),
 com `.retry` e `.dlq` criadas pelo Terraform ([`infra/terraform`](../../infra/terraform)). Uma compra
 na loja chega duas vezes, como `ItemAcquired` e `ShopItemPurchased` com o mesmo `operationId`: a

@@ -10,7 +10,7 @@ import {
 } from "../../shared/http";
 import { useToast } from "../../shared/ui/toast-context";
 import { useAuth } from "../auth/auth-context";
-import { characterKeys, useCharacters, useTemplates } from "../characters/queries";
+import { characterKeys, useCampaignRoster, useCharacters, useTemplates } from "../characters/queries";
 import { assignCharacterCampaign, PERSONAL_CAMPAIGN } from "../characters/api";
 import { CampaignShop } from "../inventory/CampaignShop";
 import { description, TITLES } from "../history/format";
@@ -64,6 +64,7 @@ function CampaignDetail({ campaign }: { campaign: CampaignView }) {
   const { user } = useAuth();
   const history = useHistory(campaign.campaignId);
   const summary = useCampaignSummary(campaign.campaignId);
+  const roster = useCampaignRoster(campaign.campaignId);
   const [activityPage, setActivityPage] = useState(1);
   const [activitySize, setActivitySize] = useState(20);
   const me = campaign.members.find((member) => member.userId === user?.userId);
@@ -163,6 +164,47 @@ function CampaignDetail({ campaign }: { campaign: CampaignView }) {
               </ul>
             </>
           )
+        )}
+      </section>
+
+      <section className="paper campaign-summary campaign-roster">
+        <h2 className="sheet__heading">Fichas da campanha</h2>
+        {roster.isPending && <p className="campaign-empty">Carregando fichas…</p>}
+        {roster.isError && (
+          <p className="campaign-empty">
+            Não foi possível carregar as fichas.{" "}
+            <button type="button" className="text-button" onClick={() => void roster.refetch()}>
+              Tentar de novo
+            </button>
+          </p>
+        )}
+        {roster.isSuccess && (
+          <>
+            <p className="campaign-roster__totals">
+              <strong>{roster.data.totals.active}</strong> fichas ativas ·{" "}
+              <strong>{roster.data.totals.slotsAvailable}</strong> espaços livres nas mochilas ·{" "}
+              <strong>{roster.data.totals.holdsHeld}</strong> reservas em andamento
+            </p>
+            {roster.data.items.length === 0 ? (
+              <p className="campaign-empty">Nenhuma ficha nesta campanha ainda.</p>
+            ) : (
+              <ul className="campaign-list">
+                {roster.data.items.map((character) => (
+                  <li key={character.characterId} className="campaign-list__row">
+                    <span className="campaign-list__main">
+                      <strong>{character.name}</strong>{character.active ? "" : " · inativa"}
+                      <br />
+                      <small>Vida {character.hp.current}/{character.hp.max}</small>
+                    </span>
+                    <span className="campaign-list__side">
+                      Mochila {character.capacity.slotsUsed}/{character.capacity.maxItems}
+                      {character.holds.held > 0 && ` · ${character.holds.held} reservado(s)`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         )}
       </section>
 

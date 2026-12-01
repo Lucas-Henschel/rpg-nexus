@@ -33,7 +33,7 @@ serviços só sobem depois que ele termina com sucesso.
 | Tabelas DynamoDB | `action_history`, `action_history_inbox`, `action_history_memberships` | `identity.tf` | Histórico de ações, mensagens já processadas e participantes que podem lê-lo (S4). |
 | Tabelas DynamoDB | `action_validation_inbox`, `action_validation_outbox` | `identity.tf` | Inbox e outbox do validador externo da compra (S4). |
 | Bucket S3 | `rpg-assets` | `characters.tf` | Retratos, com CORS para o front-end. |
-| Tabelas DynamoDB | `inventory_stocks`, `inventory_inventory`, `inventory_acquisition_sagas`, `inventory_inventory_inbox`, `inventory_inventory_outbox`, `inventory_shops`, `inventory_shop_items`, `inventory_campaign_members`, `inventory_saga_history` | `inventory.tf` | Estoque, inventário, Saga, inbox, outbox, loja, participantes projetados e histórico de leitura (S3); chave `id`. |
+| Tabelas DynamoDB | `inventory_stocks`, `inventory_inventory`, `inventory_acquisition_sagas`, `inventory_acquisition_read_model`, `inventory_inventory_inbox`, `inventory_inventory_outbox`, `inventory_shops`, `inventory_shop_items`, `inventory_campaign_members`, `inventory_saga_history` | `inventory.tf` | Estoque, inventário, Saga, inbox, outbox, loja, participantes projetados, status e histórico de leitura (S3); chave `id`. |
 | Exchange, filas e ligações | `rpg.events`, ... | `rabbitmq.tf` | Topologia de `infra/rabbitmq/definitions.json`. |
 
 ## De onde vêm os nomes
