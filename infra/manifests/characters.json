@@ -1,0 +1,213 @@
+{
+  "service": "characters",
+  "owner": "P2",
+  "description": "Recursos exclusivos do S2 Personagens. Nenhum outro serviço lê ou escreve nestas tabelas/prefixos.",
+  "dynamodb": {
+    "tables": [
+      {
+        "name": "characters",
+        "envOverride": "TABLE_CHARACTERS",
+        "billingMode": "PAY_PER_REQUEST",
+        "keySchema": [
+          { "AttributeName": "pk", "KeyType": "HASH" },
+          { "AttributeName": "sk", "KeyType": "RANGE" }
+        ],
+        "attributeDefinitions": [
+          { "AttributeName": "pk", "AttributeType": "S" },
+          { "AttributeName": "sk", "AttributeType": "S" },
+          { "AttributeName": "gsi1pk", "AttributeType": "S" },
+          { "AttributeName": "gsi1sk", "AttributeType": "S" }
+        ],
+        "globalSecondaryIndexes": [
+          {
+            "IndexName": "byCampaign",
+            "KeySchema": [
+              { "AttributeName": "gsi1pk", "KeyType": "HASH" },
+              { "AttributeName": "gsi1sk", "KeyType": "RANGE" }
+            ],
+            "Projection": { "ProjectionType": "ALL" }
+          }
+        ],
+        "itemTypes": {
+          "PROFILE": "pk=CHAR#{characterId}, sk=PROFILE — ficha + contadores de capacidade (slotsUsed/slotsAvailable)",
+          "HOLD": "pk=CHAR#{characterId}, sk=HOLD#{operationId} — reserva de capacidade da Saga (HELD/COMMITTED/RELEASED)",
+          "MONEY": "pk=CHAR#{characterId}, sk=MONEY#{operationId} — débito/reembolso da compra (DEBITED/REFUNDED) ou ajuste manual do saldo",
+          "MEMBERSHIP": "pk=CAMPAIGN#{campaignId}, sk=MEMBER#{userId} — participante da campanha (OWNER/PLAYER, ativo ou não), cópia dos eventos do S1"
+        }
+      },
+      {
+        "name": "character_inbox",
+        "envOverride": "TABLE_INBOX",
+        "billingMode": "PAY_PER_REQUEST",
+        "keySchema": [{ "AttributeName": "messageId", "KeyType": "HASH" }],
+        "attributeDefinitions": [{ "AttributeName": "messageId", "AttributeType": "S" }],
+        "ttlAttribute": "expiresAt"
+      },
+      {
+        "name": "character_outbox",
+        "envOverride": "TABLE_OUTBOX",
+        "billingMode": "PAY_PER_REQUEST",
+        "keySchema": [{ "AttributeName": "messageId", "KeyType": "HASH" }],
+        "attributeDefinitions": [
+          { "AttributeName": "messageId", "AttributeType": "S" },
+          { "AttributeName": "pendingKey", "AttributeType": "S" },
+          { "AttributeName": "createdAt", "AttributeType": "S" }
+        ],
+        "globalSecondaryIndexes": [
+          {
+            "IndexName": "pending",
+            "KeySchema": [
+              { "AttributeName": "pendingKey", "KeyType": "HASH" },
+              { "AttributeName": "createdAt", "KeyType": "RANGE" }
+            ],
+            "Projection": { "ProjectionType": "ALL" }
+          }
+        ],
+        "ttlAttribute": "expiresAt"
+      },
+      {
+        "name": "character_read_model",
+        "envOverride": "TABLE_READ_MODEL",
+        "billingMode": "PAY_PER_REQUEST",
+        "keySchema": [
+          { "AttributeName": "campaignId", "KeyType": "HASH" },
+          { "AttributeName": "characterId", "KeyType": "RANGE" }
+        ],
+        "attributeDefinitions": [
+          { "AttributeName": "campaignId", "AttributeType": "S" },
+          { "AttributeName": "characterId", "AttributeType": "S" }
+        ],
+        "purpose": "Modelo de leitura (CQRS): um resumo por personagem, consultado por campanha. Reconstruível a partir de `characters`."
+      },
+      {
+        "name": "character_templates",
+        "envOverride": "TABLE_TEMPLATES",
+        "billingMode": "PAY_PER_REQUEST",
+        "keySchema": [
+          { "AttributeName": "pk", "KeyType": "HASH" },
+          { "AttributeName": "sk", "KeyType": "RANGE" }
+        ],
+        "attributeDefinitions": [
+          { "AttributeName": "pk", "AttributeType": "S" },
+          { "AttributeName": "sk", "AttributeType": "S" },
+          { "AttributeName": "gsi1pk", "AttributeType": "S" },
+          { "AttributeName": "gsi1sk", "AttributeType": "S" }
+        ],
+        "globalSecondaryIndexes": [
+          {
+            "IndexName": "byOwner",
+            "KeySchema": [
+              { "AttributeName": "gsi1pk", "KeyType": "HASH" },
+              { "AttributeName": "gsi1sk", "KeyType": "RANGE" }
+            ],
+            "Projection": { "ProjectionType": "ALL" }
+          }
+        ],
+        "itemTypes": {
+          "HEAD": "pk=TEMPLATE#{templateId}, sk=HEAD — versão atual do modelo; gsi1pk=OWNER#{ownerId} para listar",
+          "VERSION": "pk=TEMPLATE#{templateId}, sk=V#{000001} — cada versão, imutável"
+        }
+      }
+    ]
+  },
+  "s3": {
+    "bucket": "rpg-nexus-assets",
+    "envOverride": "S3_BUCKET",
+    "prefixes": ["characters/"],
+    "objects": "characters/{characterId}/portrait",
+    "cors": {
+      "AllowedMethods": ["GET", "PUT", "HEAD"],
+      "AllowedOrigins": ["http://localhost:5173"],
+      "AllowedHeaders": ["*"],
+      "MaxAgeSeconds": 300
+    }
+  },
+  "rabbitmq": {
+    "exchange": { "name": "rpg.events", "type": "topic", "durable": true },
+    "publishes": [
+      "character.validated.v1",
+      "character.rejected.v1",
+      "money.debited.v1",
+      "money.debit-rejected.v1",
+      "money.refunded.v1"
+    ],
+    "queues": [
+      {
+        "name": "characters.validation-requested.v1",
+        "durable": true,
+        "arguments": {
+          "x-dead-letter-exchange": "",
+          "x-dead-letter-routing-key": "characters.validation-requested.v1.dlq"
+        },
+        "bindings": ["character.validation.requested.v1", "character.validation.requested.v2"]
+      },
+      {
+        "name": "characters.validation-requested.v1.retry",
+        "durable": true,
+        "arguments": {
+          "x-dead-letter-exchange": "",
+          "x-dead-letter-routing-key": "characters.validation-requested.v1"
+        },
+        "bindings": []
+      },
+      { "name": "characters.validation-requested.v1.dlq", "durable": true, "arguments": {}, "bindings": [] },
+      {
+        "name": "characters.acquisition-outcomes.v1",
+        "durable": true,
+        "arguments": {
+          "x-dead-letter-exchange": "",
+          "x-dead-letter-routing-key": "characters.acquisition-outcomes.v1.dlq"
+        },
+        "bindings": ["item.acquired.v1", "acquisition.cancelled.v1"]
+      },
+      {
+        "name": "characters.acquisition-outcomes.v1.retry",
+        "durable": true,
+        "arguments": {
+          "x-dead-letter-exchange": "",
+          "x-dead-letter-routing-key": "characters.acquisition-outcomes.v1"
+        },
+        "bindings": []
+      },
+      { "name": "characters.acquisition-outcomes.v1.dlq", "durable": true, "arguments": {}, "bindings": [] },
+      {
+        "name": "characters.money-commands.v1",
+        "durable": true,
+        "arguments": {
+          "x-dead-letter-exchange": "",
+          "x-dead-letter-routing-key": "characters.money-commands.v1.dlq"
+        },
+        "bindings": ["money.debit.requested.v1", "money.refund.requested.v1"]
+      },
+      {
+        "name": "characters.money-commands.v1.retry",
+        "durable": true,
+        "arguments": {
+          "x-dead-letter-exchange": "",
+          "x-dead-letter-routing-key": "characters.money-commands.v1"
+        },
+        "bindings": []
+      },
+      { "name": "characters.money-commands.v1.dlq", "durable": true, "arguments": {}, "bindings": [] },
+      {
+        "name": "characters.campaign-members.v1",
+        "durable": true,
+        "arguments": {
+          "x-dead-letter-exchange": "",
+          "x-dead-letter-routing-key": "characters.campaign-members.v1.dlq"
+        },
+        "bindings": ["campaign.member.joined.v1", "campaign.member.removed.v1", "campaign.template.assigned.v1"]
+      },
+      {
+        "name": "characters.campaign-members.v1.retry",
+        "durable": true,
+        "arguments": {
+          "x-dead-letter-exchange": "",
+          "x-dead-letter-routing-key": "characters.campaign-members.v1"
+        },
+        "bindings": []
+      },
+      { "name": "characters.campaign-members.v1.dlq", "durable": true, "arguments": {}, "bindings": [] }
+    ]
+  }
+}
