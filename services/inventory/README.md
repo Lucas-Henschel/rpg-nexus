@@ -27,6 +27,19 @@ As operações da loja usam `Authorization: Bearer <access token>` do S4. O S3 v
 
 Preço e estoque são inteiros não negativos. A edição do estoque e a remoção recusam itens com reserva pendente (409), preservando a compra em andamento. Uma chave de idempotência representa uma compra; reutilizá-la com outros dados retorna 409.
 
+## Modelo de leitura (CQRS)
+
+`acquisition_sagas` é a fonte transacional da Saga. `GET /acquisitions/{operationId}` lê a tabela
+`acquisition_read_model`, que contém um snapshot do status e dos dados necessários para a resposta e a
+autorização. A projeção é atualizada na **mesma transação** de cada mudança de estado; uma resposta
+concorrente só a altera se conseguir avançar a versão da Saga. `GET /acquisitions/{operationId}/history`
+lê a projeção `saga_history`.
+
+Ao consultar uma operação criada antes da implantação dessa tabela, o S3 copia o registro antigo para
+`acquisition_read_model` uma vez. O Terraform deve criar a nova tabela antes de iniciar a versão atualizada
+do serviço. As consultas de loja e inventário ainda leem seus dados transacionais porque preço, estoque e
+entrega precisam refletir imediatamente as alterações.
+
 ## Compra e dependência do S2
 
 O S3 reserva uma unidade de modo transacional, grava a Saga e pede ao S2 que confira o personagem e reserve espaço na mochila (`CharacterValidationRequested`). Com o personagem aprovado, solicita a validação externa simulada (contêiner `identity-validator`). Depois da aprovação, publica `MoneyDebitRequested`. O S2 consome `characters.money-commands.v1`, debita o campo **Dinheiro** da ficha e responde com `MoneyDebited` ou `MoneyDebitRejected`. Quando o débito é confirmado, o S3 entrega o item, confirma o estoque e publica `ShopItemPurchased` e `ItemAcquired`. Se a validação ou o débito forem recusados, ou se o prazo acabar, devolve a unidade; estornos usam `MoneyRefundRequested` e `MoneyRefunded`.

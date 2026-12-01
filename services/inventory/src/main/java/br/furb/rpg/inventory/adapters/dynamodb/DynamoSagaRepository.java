@@ -94,6 +94,16 @@ public class DynamoSagaRepository implements br.furb.rpg.inventory.ports.SagaPor
         return store.insert("inventory_outbox", item);
     }
 
+    // Snapshot consultável da Saga. A condição de versão da escrita principal protege
+    // esta projeção na mesma transação contra respostas concorrentes ou atrasadas.
+    TransactWriteItem acquisitionView(Map<String, AttributeValue> saga, String status, long version) {
+        var view = new HashMap<>(saga);
+        view.put("status", DynamoStore.s(status));
+        view.put("version", DynamoStore.n(version));
+        return TransactWriteItem.builder().put(Put.builder()
+                .tableName(store.table("acquisition_read_model")).item(view).build()).build();
+    }
+
     @Override
     public StartResult start(String id, String campaign, String user, String character, String item) {
         var existing = store.get("acquisition_sagas", id);
@@ -122,6 +132,7 @@ public class DynamoSagaRepository implements br.furb.rpg.inventory.ports.SagaPor
         for (int attempt = 0; attempt < 12; attempt++) {
             try {
                 store.transact(List.of(stock, store.insert("acquisition_sagas", row),
+                        acquisitionView(row, "VALIDATING_CHARACTER", 0),
                         transition(row, "STARTED"),
                         event(id, "rpg.character.validation-requested.v" + validationVersion,
                                 "character.validation.requested.v" + validationVersion,
@@ -138,8 +149,9 @@ public class DynamoSagaRepository implements br.furb.rpg.inventory.ports.SagaPor
                     var rejected = new HashMap<>(row);
                     rejected.put("status", DynamoStore.s("REJECTED"));
                     try {
-                        store.put("acquisition_sagas", rejected, "attribute_not_exists(id)");
-                    } catch (ConditionalCheckFailedException duplicate) {
+                        store.transact(List.of(store.insert("acquisition_sagas", rejected),
+                                acquisitionView(rejected, "REJECTED", 0)));
+                    } catch (TransactionCanceledException duplicate) {
                         existing = store.get("acquisition_sagas", id);
                         return !existing.isEmpty() && matches(existing, campaign, user, character, item)
                                 ? StartResult.IDEMPOTENT
@@ -175,7 +187,16 @@ public class DynamoSagaRepository implements br.furb.rpg.inventory.ports.SagaPor
 
     @Override
     public Acquisition find(String id) {
-        var row = store.get("acquisition_sagas", id);
+        var row = store.get("acquisition_read_model", id);
+        if (row.isEmpty()) {
+            // Migração de Sagas anteriores à criação da projeção; novos fluxos nunca leem
+            // a tabela de escrita por esta rota.
+            row = store.get("acquisition_sagas", id);
+            if (!row.isEmpty()) {
+                try { store.put("acquisition_read_model", row, "attribute_not_exists(id)"); }
+                catch (ConditionalCheckFailedException raced) { row = store.get("acquisition_read_model", id); }
+            }
+        }
         return row.isEmpty() ? null : map(row);
     }
 
@@ -227,6 +248,7 @@ public class DynamoSagaRepository implements br.furb.rpg.inventory.ports.SagaPor
             case REQUEST_EXTERNAL -> {
                 writes.add(store.updateSaga(row, decision.next().name(),
                         Instant.parse(DynamoStore.str(row, "deadlineAt"))));
+                writes.add(acquisitionView(row, decision.next().name(), DynamoStore.num(row, "version") + 1));
                 writes.add(transition(row, "VALIDATING_EXTERNAL"));
                 writes.add(event(id, "rpg.external.validation-requested.v1", "external.validation.requested.v1",
                         validationPayload(row)));
@@ -234,6 +256,7 @@ public class DynamoSagaRepository implements br.furb.rpg.inventory.ports.SagaPor
             case REQUEST_MONEY -> {
                 writes.add(store.updateSaga(row, decision.next().name(),
                         Instant.parse(DynamoStore.str(row, "deadlineAt"))));
+                writes.add(acquisitionView(row, decision.next().name(), DynamoStore.num(row, "version") + 1));
                 writes.add(transition(row, "WAITING_MONEY"));
                 writes.add(
                         event(id, "rpg.money.debit-requested.v1", "money.debit.requested.v1", validationPayload(row)));
@@ -246,6 +269,7 @@ public class DynamoSagaRepository implements br.furb.rpg.inventory.ports.SagaPor
                                 "itemName", row.get("itemName"), "price", row.get("price"))));
                 writes.add(store.updateSaga(row, decision.next().name(),
                         Instant.parse(DynamoStore.str(row, "deadlineAt"))));
+                writes.add(acquisitionView(row, decision.next().name(), DynamoStore.num(row, "version") + 1));
                 writes.add(confirmReservation(row));
                 writes.add(transition(row, "COMPLETED"));
                 writes.add(event(id, "rpg.item.acquired.v1", "item.acquired.v1", deliveredPayload(row)));
@@ -277,6 +301,7 @@ public class DynamoSagaRepository implements br.furb.rpg.inventory.ports.SagaPor
                 .updateExpression("SET available = available + :one, reserved = reserved - :one")
                 .expressionAttributeValues(Map.of(":one", DynamoStore.n(1))).build()).build());
         writes.add(store.updateSaga(row, terminal, Instant.parse(DynamoStore.str(row, "deadlineAt"))));
+        writes.add(acquisitionView(row, terminal, DynamoStore.num(row, "version") + 1));
         writes.add(transition(row, terminal));
         var cancelledPayload = new HashMap<String, Object>(payload(row));
         cancelledPayload.put("reason", reason);

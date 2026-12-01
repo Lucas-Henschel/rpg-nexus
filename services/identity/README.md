@@ -25,6 +25,13 @@ compartilhado por variável segura e nunca enviado ao navegador.
 
 A leitura de histórico exige JWT válido e participação projetada na campanha.
 
+## Modelo de leitura (CQRS)
+
+O consumidor de eventos mantém `action_history` e `action_history_memberships` como projeções
+locais. `GET /campaigns/{campaignId}/history` lê essas tabelas, sem consultar as fontes de escrita
+dos serviços que publicaram os eventos. Cadastro, login e sessões leem suas próprias tabelas
+transacionais porque autorização e revogação precisam de dados atuais.
+
 O histórico do S4 é a **linha do tempo completa** da campanha. O S1 mostra, na página da campanha,
 só um resumo (últimas 20 atividades e itens por participante); os dois consomem os mesmos eventos
 de compra, cada um para a sua tela.

@@ -95,6 +95,40 @@ export interface Hold {
   updatedAt: string;
 }
 
+/** Resumo das fichas de uma campanha, projetado pelo S2 para leitura. */
+export interface CampaignRoster {
+  campaignId: string;
+  source: "read-model";
+  totals: {
+    characters: number;
+    active: number;
+    slotsUsed: number;
+    slotsAvailable: number;
+    holdsHeld: number;
+    holdsCommitted: number;
+    holdsReleased: number;
+  };
+  items: {
+    characterId: string;
+    name: string;
+    active: boolean;
+    hp: { current: number; max: number };
+    capacity: { maxItems: number; slotsUsed: number; slotsAvailable: number };
+    holds: { held: number; committed: number; released: number };
+    hasPortrait: boolean;
+    profileVersion: number;
+    updatedAt: string;
+    projectedAt: string;
+  }[];
+}
+
+export async function getCampaignRoster(campaignId: string): Promise<CampaignRoster> {
+  return (await authorizedRequest<CampaignRoster>(
+    base,
+    `/campaigns/${encodeURIComponent(campaignId)}/roster`,
+  )).data;
+}
+
 export const PORTRAIT_TYPES = ["image/png", "image/jpeg", "image/webp"];
 export const PORTRAIT_MAX_BYTES = 2 * 1024 * 1024;
 

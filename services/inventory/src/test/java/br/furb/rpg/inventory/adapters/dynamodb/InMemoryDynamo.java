@@ -8,7 +8,7 @@ import software.amazon.dynamodb.services.local.embedded.DynamoDBEmbedded;
 /** DynamoDB em memória (DynamoDB Local) com as tabelas do S3, como o Terraform cria: chave "id" (String). */
 final class InMemoryDynamo {
     static final String PREFIX="test_";
-    static final List<String> TABLES=List.of("stocks","inventory","acquisition_sagas","inventory_inbox",
+    static final List<String> TABLES=List.of("stocks","inventory","acquisition_sagas","acquisition_read_model","inventory_inbox",
         "inventory_outbox","shops","shop_items","campaign_members","saga_history");
     private InMemoryDynamo() {}
 
